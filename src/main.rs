@@ -14,8 +14,10 @@ use crate::{
 mod audio_config;
 mod worker;
 
+const C_0: Color = Color::from_rgb8(53, 41, 119);
 const C_1: Color = Color::from_rgb8(30, 28, 78);
 const C_2: Color = Color::from_rgb8(20, 19, 60);
+const C_G: Color = Color::from_rgb8(3, 252, 177);
 
 struct State {
     remote_node_id: Option<Result<NodeId, KeyParsingError>>,
@@ -74,6 +76,11 @@ impl State {
                         self.calls.remove(&node_id);
                     } else {
                         self.calls.insert(node_id, call_state);
+                        if matches!(call_state, CallState::Active)
+                            && self.room_state != RoomState::ActiveRoom
+                        {
+                            self.room_state = RoomState::ActiveRoom;
+                        }
                     }
                 }
             }
@@ -112,6 +119,11 @@ impl State {
             self.cmd(Command::Call { node_id: remote });
         }
     }
+    fn abort_all(&mut self) {
+        for node_id in self.calls.keys() {
+            self.cmd(Command::Abort { node_id: *node_id });
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,6 +131,7 @@ enum RoomState {
     Create,
     Join,
     Select,
+    ActiveRoom,
 }
 
 fn main() {
@@ -151,6 +164,7 @@ fn main() {
                 match s.room_state {
                     RoomState::Create => create_room_view(),
                     RoomState::Join => join_room_view(),
+                    RoomState::ActiveRoom => active_room_view(),
                     RoomState::Select => row_spaced(
                         10.,
                         vec![
@@ -221,7 +235,7 @@ fn create_room_view<'n>() -> Node<'n, State, AppState<State>> {
                             .width(40.),
                     ],
                 ),
-                button(id!(), binding!(State, connect_button))
+                button(id!(), binding!(State, cancel_button))
                     .corner_rounding(10.)
                     .fill(C_1)
                     .text_label("Cancel")
@@ -243,26 +257,31 @@ fn join_room_view<'n>() -> Node<'n, State, AppState<State>> {
             vec![
                 match s.remote_node_id {
                     Some(Ok(remote)) => group(vec![
-                        text(id!(), remote.to_string())
+                        text(id!(), format!("{}...", remote.fmt_short()))
                             .fill(Color::WHITE)
                             .finish()
                             .pad(10.),
                         button(id!(), binding!(State, connect_button))
                             .corner_rounding(10.)
-                            .fill(C_1)
-                            .text_label("Connect")
+                            .fill(C_0)
+                            .idle_text_fill(Color::WHITE)
+                            .text_label(if !s.calls.is_empty() {
+                                "Connecting..."
+                            } else {
+                                "Connect"
+                            })
                             .on_click(|s, _app| {
                                 s.connect();
                             })
                             .finish()
                             .height(40.)
-                            .width(80.),
+                            .width(120.),
                     ]),
                     Some(Err(ref error)) => column_spaced(
                         10.,
                         vec![
                             text(id!(), format!("Invalid node ID: {}", error))
-                                .fill(Color::from_rgb8(255, 0, 0))
+                                .fill(Color::WHITE)
                                 .finish()
                                 .pad(10.),
                             button(id!(), binding!(State, okay_button))
@@ -308,10 +327,115 @@ fn join_room_view<'n>() -> Node<'n, State, AppState<State>> {
                     .text_label("Cancel")
                     .on_click(|s, _app| {
                         s.room_state = RoomState::Select;
+                        s.abort_all();
                     })
                     .finish()
                     .height(40.)
                     .width(80.),
+            ],
+        )
+    })
+}
+
+fn active_room_view<'n>() -> Node<'n, State, AppState<State>> {
+    dynamic(|s: &mut State, _: &mut AppState<State>| {
+        column_spaced(
+            15.,
+            vec![
+                text(id!(), "Active Room").fill(Color::WHITE).finish(),
+                column_spaced(
+                    15.,
+                    vec![
+                        text(id!(), "Participants").fill(Color::WHITE).finish(),
+                        column_spaced(8., {
+                            let participants: Vec<_> = s
+                                .our_node_id
+                                .iter()
+                                .map(|our_node_id| {
+                                    row_spaced(
+                                        10.,
+                                        vec![
+                                            text(id!(), format!("{}...", our_node_id.fmt_short()))
+                                                .fill(Color::WHITE)
+                                                .finish(),
+                                            text(id!(), "You").fill(C_G).finish(),
+                                        ],
+                                    )
+                                    .pad(12.)
+                                    .attach_under(
+                                        rect(id!()).fill(C_2).corner_rounding(8.).finish(),
+                                    )
+                                })
+                                .chain(s.calls.iter().enumerate().filter_map(
+                                    |(i, (node_id, call_state))| match call_state {
+                                        CallState::Aborted => None,
+                                        _ => {
+                                            let (status_text, status_color) = match call_state {
+                                                CallState::Incoming => ("Joining...", Color::WHITE),
+                                                CallState::Calling => ("Calling...", Color::WHITE),
+                                                CallState::Active => ("Connected", C_G),
+                                                CallState::Aborted => ("", Color::TRANSPARENT),
+                                            };
+                                            Some(
+                                                row_spaced(
+                                                    10.,
+                                                    vec![
+                                                        text(
+                                                            id!(i as u64),
+                                                            format!("{}...", node_id.fmt_short()),
+                                                        )
+                                                        .fill(Color::WHITE)
+                                                        .finish(),
+                                                        text(id!(i as u64), status_text)
+                                                            .fill(status_color)
+                                                            .finish(),
+                                                    ],
+                                                )
+                                                .pad(12.)
+                                                .attach_under(
+                                                    rect(id!(i as u64))
+                                                        .fill(C_2)
+                                                        .corner_rounding(8.)
+                                                        .finish(),
+                                                ),
+                                            )
+                                        }
+                                    },
+                                ))
+                                .collect();
+
+                            if participants.is_empty() {
+                                vec![
+                                    text(id!(), "Waiting for participants...")
+                                        .fill(Color::WHITE)
+                                        .finish()
+                                        .pad(12.)
+                                        .attach_under(
+                                            rect(id!()).fill(C_2).corner_rounding(8.).finish(),
+                                        ),
+                                ]
+                            } else {
+                                participants
+                            }
+                        }),
+                    ],
+                )
+                .pad(20.)
+                .attach_under(rect(id!()).fill(C_1).corner_rounding(10.).finish()),
+                button(id!(), binding!(State, cancel_button))
+                    .corner_rounding(10.)
+                    .fill(C_1)
+                    .text_label("Leave Room")
+                    .on_click(|s, _app| {
+                        for (node_id, _) in s.calls.clone() {
+                            s.cmd(Command::Abort { node_id });
+                        }
+                        s.calls.clear();
+                        s.room_state = RoomState::Select;
+                    })
+                    .finish()
+                    .height(40.)
+                    .width(120.),
             ],
         )
     })

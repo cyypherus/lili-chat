@@ -9,7 +9,8 @@ async-channel = "2.5.0"
 iroh = "0.91.1"
 tokio = { version = "1.47.1", features = ["full"] }
 callme = { git = "https://github.com/cyypherus/callme.git" }
-ui = { git = "https://github.com/cyypherus/ui.git", branch = "tu" }
+# ui = { git = "https://github.com/cyypherus/ui.git", branch = "tu" }
+ui = { path = "../../Documents/haven-ui" }
 arboard = "3.6.0"
 cpal = "0.16.0"
 log = "0.4.27"
