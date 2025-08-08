@@ -11,7 +11,7 @@ use tokio::task::JoinSet;
 use tracing::{info, warn};
 
 pub(crate) struct WorkerHandle {
-    command_tx: Sender<Command>,
+    pub(crate) command_tx: Sender<Command>,
     pub(crate) event_rx: Receiver<Event>,
 }
 
@@ -28,19 +28,22 @@ pub(crate) struct Worker {
     audio_context: Option<AudioContext>,
 }
 
-enum Command {
-    SetUpdateCallback { callback: UpdateCallback },
+#[derive(Debug)]
+pub(crate) enum Command {
+    // SetUpdateCallback { callback: UpdateCallback },
     SetAudioConfig { audio_config: AudioConfig },
     Call { node_id: NodeId },
     HandleIncoming { node_id: NodeId, accept: bool },
     Abort { node_id: NodeId },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Event {
     EndpointBound(NodeId),
     SetCallState(NodeId, CallState),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CallState {
     Incoming,
     Calling,
@@ -244,9 +247,9 @@ impl Worker {
 
     async fn handle_command(&mut self, command: Command) -> Result<()> {
         match command {
-            Command::SetUpdateCallback { callback } => {
-                self.update_callback = Some(callback);
-            }
+            // Command::SetUpdateCallback { callback } => {
+            //     self.update_callback = Some(callback);
+            // }
             Command::SetAudioConfig { audio_config } => {
                 let audio_context = AudioContext::new(audio_config).await?;
                 self.audio_context = Some(audio_context);

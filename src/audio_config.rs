@@ -1,12 +1,10 @@
-use callme::{
-    audio::{AudioConfig},
-};
+use callme::audio::AudioConfig;
 
 const DEFAULT: &str = "<default>";
 
 pub(crate) struct UiAudioConfig {
-    selected_input: String,
-    selected_output: String,
+    pub(crate) selected_input: String,
+    pub(crate) selected_output: String,
     processing_enabled: bool,
 }
 
